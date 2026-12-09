@@ -3,7 +3,8 @@ import os from "node:os";
 import path from "node:path";
 
 import { getCategories } from "@/lib/game/service";
-import { resetStore } from "@/lib/game/store";
+import { soloQuestionSchema } from "@/lib/game/validators";
+import { getStore, resetStore } from "@/lib/game/store";
 import {
   getSoloPracticeQuestion,
   registerPracticeAccount,
@@ -98,6 +99,36 @@ describe("practice progress", () => {
 
     expect(next.question.id).not.toBe(first.question.id);
     expect(next.lifetimeProgress.masteredCount).toBe(0);
+  });
+
+  it("keeps correct answers out of wall practice and waits a day after a miss", async () => {
+    tempDir = await mkdtemp(path.join(os.tmpdir(), "kids-quiz-practice-"));
+    const store = createPracticeStore(path.join(tempDir, "practice.json"));
+    const account = await registerPracticeAccount({ username: "Player", password: "1234" }, store);
+    const category = (await getCategories())[0];
+    const input = soloQuestionSchema.parse({
+      categoryId: category.id, ageBand: "9_to_11", practiceMode: "wall",
+    });
+    const { question } = await getSoloPracticeQuestion(account.id, input, store);
+    input.askedQuestionIds = getStore().questions.filter((q) => q.id !== question.id).map((q) => q.id);
+    const next = () => getSoloPracticeQuestion(account.id, input, store);
+    const wrong = question.correctAnswer === "A" ? "B" : "A";
+    await submitPracticeAnswer(account.id, { questionId: question.id, answerKey: wrong }, store);
+    await expect(next()).rejects.toMatchObject({ status: 404 });
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now");
+    try {
+      clock.mockReturnValue(now + 24 * 60 * 60 * 1000);
+      expect((await next()).question.id).toBe(question.id);
+      await submitPracticeAnswer(account.id, { questionId: question.id, answerKey: question.correctAnswer }, store);
+      await expect(next()).rejects.toMatchObject({ status: 404 });
+      clock.mockReturnValue(now + 30 * 24 * 60 * 60 * 1000);
+      await expect(next()).rejects.toMatchObject({ status: 404 });
+      const solo = await getSoloPracticeQuestion(account.id, { ...input, practiceMode: undefined }, store);
+      expect(solo.question.id).toBe(question.id);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("prioritizes question types that have a stronger miss history", () => {

@@ -276,11 +276,20 @@ export function selectPracticeQuestionForAccount(params: {
   questions: Question[];
   ageBand: AgeBand;
   targetDifficulty: QuestionDifficulty;
+  practiceMode?: "wall";
   askedQuestionIds: string[];
   progress: PracticeProgressRecord;
 }) {
   const askedQuestionIds = new Set(params.askedQuestionIds);
   const masteredQuestionIds = getMasteredQuestionIds(params.progress);
+  if (params.practiceMode === "wall") {
+    const retryBefore = Date.now() - 24 * 60 * 60 * 1000;
+    for (const [id, stats] of Object.entries(params.progress.questionStats)) {
+      if (stats.correctCount > 0 || (stats.lastAnsweredAt && Date.parse(stats.lastAnsweredAt) > retryBefore)) {
+        askedQuestionIds.add(id);
+      }
+    }
+  }
   const categoryQuestions = params.questions.filter(
     (question) =>
       question.categoryId === params.category.id &&
@@ -603,6 +612,7 @@ export async function getSoloPracticeQuestion(
     categoryId: string;
     ageBand: AgeBand;
     difficultyMode?: DifficultyMode;
+    practiceMode?: "wall";
     askedQuestionIds: string[];
   },
   store = getPracticeStore(),
@@ -639,6 +649,7 @@ export async function getSoloPracticeQuestion(
       questions: snapshot.questions,
       ageBand: input.ageBand,
       targetDifficulty,
+      practiceMode: input.practiceMode,
       askedQuestionIds: input.askedQuestionIds,
       progress: snapshot.progress,
     });
@@ -687,6 +698,7 @@ export async function getSoloPracticeQuestion(
     questions: practiceQuestions,
     ageBand: input.ageBand,
     targetDifficulty,
+    practiceMode: input.practiceMode,
     askedQuestionIds: input.askedQuestionIds,
     progress: account.progress,
   });

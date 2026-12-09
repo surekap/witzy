@@ -55,6 +55,7 @@ export const soloQuestionSchema = z.object({
     z.literal("hard"),
     z.literal("adaptive"),
   ]).optional(),
+  practiceMode: z.literal("wall").optional(),
   askedQuestionIds: z.array(z.string()).default([]),
 });
 
